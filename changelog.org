@@ -1,0 +1,14 @@
+#+TITLE: test-check.el changelog
+#+AUTHOR: Ag Ibragimov
+
+Changes to the project, following Keep a Changelog conventions.
+
+* [Unreleased]
+
+* [0.1.0] - 2026-12-04
+
+** Added
+- the generators of test.check 1.1.3 for numbers, floats, characters, strings, keywords, symbols, UUIDs and collections, with =return=, =fmap=, =bind=, =such-that=, =elements=, =one-of=, =frequency= and =let= to combine them
+- =test-check-quick-check= runs a property and returns test.check's result map as a plist, with the failure shrunk under =:shrunk=
+- =test-check-prop-for-all= and =test-check-prop-for-all*= build properties; an error in the body, a failed =should= included, counts as a failure
+- =test-check-defspec= defines an ERT test and a function of the same name

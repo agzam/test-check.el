@@ -1,41 +1,47 @@
+# Every emacs invocation sandboxes user-emacs-directory: neither -Q nor
+# --batch relocates it, so stray runs would write into the real ~/.emacs.d
+SANDBOX = $(CURDIR)/.sandbox
 ELPA_DIR = $(CURDIR)/.elpa
-SANDBOX_DIR = $(CURDIR)/.sandbox
 MELPAZOID ?= $(HOME)/GitHub/riscy/melpazoid/melpazoid/melpazoid.el
 
 SRCS = test-check.el test-check-random.el test-check-rose.el test-check-gen.el \
 	test-check-prop.el test-check-ert.el
 TESTS = $(wildcard test/*-tests.el)
+SHORTHANDS = '((\"gen/\" . \"test-check-gen-\") (\"prop/\" . \"test-check-prop-\") (\"tc/\" . \"test-check-\"))
 
-# -Q and --batch do not relocate user-emacs-directory: without
-# --init-directory and the eln redirect, every unset default (eln cache,
-# auto-save-list, package dirs) resolves against the real ~/.emacs.d.
-EMACS_Q = emacs -Q --init-directory "$(SANDBOX_DIR)" \
-	--eval "(when (and (featurep 'native-compile) (fboundp 'startup-redirect-eln-cache)) (startup-redirect-eln-cache \"$(SANDBOX_DIR)/eln-cache/\"))" \
+EMACS_BATCH = emacs -Q --batch --init-directory $(SANDBOX) \
+	--eval "(when (and (featurep 'native-compile) (fboundp 'startup-redirect-eln-cache)) (startup-redirect-eln-cache \"$(SANDBOX)/eln-cache/\"))" \
+	--eval "(setq load-prefer-newer t)" \
 	--eval "(setq package-user-dir \"$(ELPA_DIR)\")" \
-	--eval "(setq load-prefer-newer t)"
-
-EMACS_BATCH = $(EMACS_Q) --batch \
 	--eval "(require 'package)" \
 	--eval "(add-to-list 'package-archives '(\"melpa\" . \"https://melpa.org/packages/\"))" \
 	--eval "(package-initialize)"
 
-.PHONY: help test deps lint package-lint checkdoc check-compile melpazoid clean
+EMACS_SANDBOX = emacs -Q --init-directory $(SANDBOX) \
+	--eval "(setq package-user-dir \"$(ELPA_DIR)\")" \
+	--eval "(require 'package)" \
+	--eval "(package-initialize)"
+
+.PHONY: help deps sandbox test lint check-autoloads check-compile compile melpazoid clean
 
 help:
 	@echo "Available commands:"
-	@echo "  make test           Run the ERT suite"
-	@echo "  make lint           check-compile, checkdoc and package-lint"
-	@echo "  make check-compile  Byte-compile with warnings as errors"
-	@echo "  make checkdoc       Run checkdoc"
-	@echo "  make package-lint   Run package-lint (installs it into .elpa)"
-	@echo "  make melpazoid      Run melpazoid, the checks a MELPA reviewer runs"
-	@echo "  make clean          Remove compiled files and the sandbox"
+	@echo "  make deps              Install dependencies (package-lint, pkg-info)"
+	@echo "  make sandbox           Launch emacs -Q with test-check loaded and the shorthands on in *scratch*"
+	@echo "  make test              Run the ERT suite"
+	@echo "  make lint              package-lint and checkdoc the package files"
+	@echo "  make compile           Byte-compile the package"
+	@echo "  make check-autoloads   Generate and load autoloads"
+	@echo "  make check-compile     Check for clean byte-compilation"
+	@echo "  make melpazoid         Run melpazoid, the checks a MELPA reviewer runs"
+	@echo "  make clean             Remove compiled files and the sandbox"
 
-$(SANDBOX_DIR):
-	@mkdir -p $(SANDBOX_DIR)
+$(SANDBOX):
+	@mkdir -p $(SANDBOX)
 
 # Order-only: every batch run touches the sandbox, which must not make .elpa stale.
-$(ELPA_DIR): | $(SANDBOX_DIR)
+$(ELPA_DIR): | $(SANDBOX)
+	@echo "Installing dependencies..."
 	$(EMACS_BATCH) \
 	--eval "(package-refresh-contents)" \
 	--eval "(package-install 'package-lint)" \
@@ -43,40 +49,55 @@ $(ELPA_DIR): | $(SANDBOX_DIR)
 
 deps: $(ELPA_DIR)
 
-test: $(SANDBOX_DIR)
-	$(EMACS_Q) --batch -L . -L test \
+sandbox: | $(SANDBOX)
+	$(EMACS_SANDBOX) --directory . \
+	--eval "(require 'test-check-ert)" \
+	--eval "(with-current-buffer \"*scratch*\" (setq-local read-symbol-shorthands $(SHORTHANDS)) (goto-char (point-max)) (insert \"(gen/sample (gen/vector gen/small-integer))\n\"))" \
+	--eval "(message \"test-check sandbox: C-x C-e after a form in *scratch*; gen/, prop/ and tc/ work there\")"
+
+test: | $(SANDBOX)
+	$(EMACS_BATCH) --directory . --directory test \
 	$(foreach t,$(TESTS),-l $(t)) \
 	-f ert-run-tests-batch-and-exit
 
-lint: check-compile checkdoc package-lint
+lint: $(ELPA_DIR)
+	$(EMACS_BATCH) --directory . \
+	--eval "(require 'package-lint)" \
+	--eval "(setq package-lint-main-file \"test-check.el\")" \
+	-f package-lint-batch-and-exit $(SRCS)
+	@# Emacs 31 turned the verb check off by default; 29 and 30, and MELPA's
+	@# reviewers, still run it
+	@out=$$($(EMACS_BATCH) \
+	--eval "(require 'checkdoc)" \
+	--eval "(setq checkdoc-verb-check-experimental-flag t)" \
+	--eval "(dolist (f '($(foreach f,$(SRCS),\"$(f)\"))) (with-current-buffer (find-file-noselect f) (check-parens)) (checkdoc-file f))" 2>&1); \
+	if [ -n "$$out" ]; then echo "$$out"; exit 1; else echo "checkdoc: clean"; fi
 
-check-compile: $(SANDBOX_DIR)
+check-autoloads: | $(SANDBOX)
+	@echo "Generating and loading autoloads..."
+	rm -f test-check-autoloads.el
+	$(EMACS_BATCH) \
+	--eval "(require 'loaddefs-gen)" \
+	--eval "(loaddefs-generate \"$(CURDIR)\" (expand-file-name \"test-check-autoloads.el\" \"$(CURDIR)\"))" \
+	--eval "(load (expand-file-name \"test-check-autoloads.el\" \"$(CURDIR)\") nil 'nomessage)"
+
+# A check, not a build: stale .elc files would shadow the sources in `make test`.
+check-compile: check-autoloads
+	@echo "Checking byte-compilation..."
 	@rm -f *.elc test/*.elc
-	@# a check, not a build: stale .elc files would shadow the sources in `make test`
-	$(EMACS_Q) --batch -L . -L test \
+	$(EMACS_BATCH) --directory . --directory test \
 	--eval "(setq byte-compile-error-on-warn t)" \
 	-f batch-byte-compile $(SRCS) $(TESTS); \
 	status=$$?; rm -f *.elc test/*.elc; exit $$status
 
-checkdoc: $(SANDBOX_DIR)
-	@# Emacs 31 turned the verb check off by default; 29 and 30, and MELPA's
-	@# reviewers, still run it
-	@out=$$($(EMACS_Q) --batch \
-	--eval "(require 'checkdoc)" \
-	--eval "(setq checkdoc-verb-check-experimental-flag t)" \
-	--eval "(dolist (f '($(foreach f,$(SRCS),\"$(f)\"))) (checkdoc-file f))" 2>&1); \
-	if [ -n "$$out" ]; then echo "$$out"; exit 1; else echo "checkdoc: clean"; fi
-
-package-lint: $(ELPA_DIR)
-	$(EMACS_BATCH) -L . \
-	--eval "(require 'package-lint)" \
-	--eval "(setq package-lint-main-file \"test-check.el\")" \
-	-f package-lint-batch-and-exit $(SRCS)
+compile: | $(SANDBOX)
+	@echo "Byte-compiling package files..."
+	$(EMACS_BATCH) --directory . -f batch-byte-compile $(SRCS)
 
 melpazoid: $(ELPA_DIR)
 	@test -f "$(MELPAZOID)" || { echo "no melpazoid at $(MELPAZOID)"; exit 1; }
 	@# melpazoid resolves dependencies against (locate-user-emacs-file "elpa")
-	@ln -sfn "$(ELPA_DIR)" "$(SANDBOX_DIR)/elpa"
+	@ln -sfn "$(ELPA_DIR)" "$(SANDBOX)/elpa"
 	@# it checks every .el file beside the one it is pointed at: stage only the shipped ones
 	@stage=$$(mktemp -d) && cp $(SRCS) $$stage/ && \
 	out=$$(cd $$stage && PACKAGE_MAIN=test-check.el $(EMACS_BATCH) \
@@ -85,5 +106,6 @@ melpazoid: $(ELPA_DIR)
 	if [ -n "$$out" ]; then echo "$$out"; exit 1; else echo "melpazoid: clean"; fi
 
 clean:
-	rm -f *.elc test/*.elc
-	rm -rf $(ELPA_DIR) $(SANDBOX_DIR)
+	@echo "Cleaning compiled files..."
+	rm -f *.elc test/*.elc test-check-autoloads.el
+	rm -rf $(ELPA_DIR) $(SANDBOX)

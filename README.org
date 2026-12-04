@@ -1,0 +1,122 @@
+#+TITLE: test-check.el
+
+[[https://github.com/agzam/test-check.el/actions/workflows/run-tests.yml][https://github.com/agzam/test-check.el/actions/workflows/run-tests.yml/badge.svg]]
+
+#+begin_quote
+Generative testing for Emacs Lisp, with the names and behavior of Clojure's test.check.
+#+end_quote
+
+* What
+
+A property says what must hold for every input. test-check generates inputs, checks the property on each, and when one fails, shrinks it to the smallest input that still fails.
+
+#+begin_src emacs-lisp
+(require 'test-check-ert)
+
+(tc/defspec split-then-join 100
+  (prop/for-all [s gen/string-ascii]
+    (equal (string-join (split-string s) " ") s)))
+#+end_src
+
+ERT reports the failure it found and the smallest one, a single space:
+
+#+begin_example
+(ert-test-failed
+ (:smallest [" "] :result nil :seed 1796425854870
+  :fail ["xkDS6+U*r,  WAS)|=#_$q,lsaO|).X%)-"] :num-tests 68))
+#+end_example
+
+The API is that of [[https://github.com/clojure/test.check][test.check]] 1.1.3, with the same names and the same behavior: values grow with a size parameter, and failures shrink. Code written for test.check reads the same here, and test.check's [[https://github.com/clojure/test.check/blob/master/doc/intro.md][introduction]] and [[https://github.com/clojure/test.check/blob/master/doc/cheatsheet.md][cheatsheet]] apply.
+
+* Install
+
+test-check needs Emacs 29.1 or later and no other package. It is not on MELPA yet. With Emacs 30 or later:
+
+#+begin_src emacs-lisp
+(use-package test-check
+  :vc (:url "https://github.com/agzam/test-check.el"))
+#+end_src
+
+With Emacs 29, run =M-x package-vc-install= and give it =https://github.com/agzam/test-check.el=.
+
+* Use
+
+The names start with =test-check-gen-=, =test-check-prop-= and =test-check-=. Shorthands give them Clojure's aliases; put this at the end of a test file:
+
+#+begin_src emacs-lisp
+;; Local Variables:
+;; read-symbol-shorthands: (("gen/" . "test-check-gen-") ("prop/" . "test-check-prop-") ("tc/" . "test-check-"))
+;; End:
+#+end_src
+
+=(require 'test-check-ert)= loads the whole package.
+
+** Generators
+
+=gen/sample= shows the values a generator makes at sizes 0 to 9, and =gen/generate= makes one value, at size 30 unless given a size and a seed:
+
+#+begin_src emacs-lisp
+(gen/sample gen/nat)
+;; => (0 1 1 0 3 5 2 2 2 8)
+(gen/sample (gen/vector gen/small-integer) 5)
+;; => ([] [] [1 -2] [2] [1 -3 1])
+(gen/generate (gen/hash-map :name gen/string-alphanumeric :age gen/nat) 10 7)
+;; => (:name "k" :age 6)
+#+end_src
+
+The generators:
+- numbers: =nat=, =small-integer=, =large-integer=, =large-integer*=, =choose=, =double=, =double*=
+- characters and strings: =char=, =char-ascii=, =char-alphanumeric=, =char-alpha=, =string=, =string-ascii=, =string-alphanumeric=
+- other scalars: =boolean=, =keyword=, =keyword-ns=, =symbol=, =symbol-ns=, =uuid=, =simple-type=
+- collections: =tuple=, =vector=, =vector-distinct=, =list=, =list-distinct=, =set=, =hash-map=, =map=, =not-empty=, =any=
+- combinators: =return=, =elements=, =one-of=, =frequency=, =such-that=, =fmap=, =bind=, =let=, =sized=, =resize=, =scale=, =recursive-gen=
+
+** Properties
+
+=prop/for-all= binds values from generators and checks its body. An error in the body counts as a failure, so ERT's =should= works there and its report becomes the result.
+
+=tc/quick-check= runs a property and returns a plist with the keys of test.check's result map:
+
+#+begin_src emacs-lisp
+(tc/quick-check 100 (prop/for-all [v (gen/vector gen/small-integer)]
+                      (equal v (reverse v)))
+                :seed 42)
+;; => (:fail [[-2 3]] :failed-after-ms 0 :failing-size 3 :num-tests 4 :pass? nil
+;;     :result nil :result-data nil :seed 42
+;;     :shrunk (:depth 3 :pass? nil :result nil :result-data nil
+;;              :smallest [[0 1]] :time-shrinking-ms 2 :total-nodes-visited 18))
+#+end_src
+
+=tc/defspec= defines an ERT test and a function of the same name. Its second argument is the number of trials, or a plist such as =(:num-tests 500 :seed 42)=. The function runs the property and returns the result: =(split-then-join)=, or =(split-then-join 1000 :seed 42)= for other trials and options.
+
+** Elisp is not Clojure
+
+Values have Elisp types:
+
+| test.check              | test-check                   |
+|-------------------------+------------------------------|
+| vector, list            | vector, list                 |
+| map from =gen/hash-map= | plist                        |
+| map from =gen/map=      | hash table with =equal= test |
+| set                     | list without duplicates      |
+| character               | integer                      |
+| =true=, =false=         | =t=, =nil=                   |
+| UUID                    | string                       |
+| ratio                   | not generated                |
+| options map, ={:min 0}= | plist, ='(:min 0)=           |
+
+An Elisp vector literal is a constant, so =(gen/elements [x y])= picks the symbols =x= and =y=. =gen/one-of= and =gen/frequency= are the exception: a vector literal given to them evaluates its elements, as in Clojure, so =(gen/one-of [gen/nat (gen/return nil)])= works.
+
+The =:ex-fn= option of =gen/such-that= and of the distinct collections returns a condition, =(ERROR-SYMBOL . DATA)=, to signal in place of an exception.
+
+A seed reproduces a run of test-check, not a run of test.check.
+
+* Development
+
+#+begin_src sh
+make test           # the ERT suite
+make lint           # package-lint and checkdoc
+make check-compile  # byte-compile with warnings as errors
+make melpazoid      # the checks a MELPA reviewer runs
+make sandbox        # emacs -Q with test-check loaded and the shorthands on in *scratch*
+#+end_src
