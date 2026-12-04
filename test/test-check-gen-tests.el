@@ -135,7 +135,7 @@
                   (lambda () (gen/frequency [[0 gen/nat]]))))))
 
 (ert-deftest test-check-gen-such-that ()
-  (should (seq-every-p #'cl-evenp (gen/sample (gen/such-that #'cl-evenp gen/nat) 100)))
+  (should (seq-every-p #'cl-evenp (test-check-gen-tests--values (gen/such-that #'cl-evenp gen/nat 100) 30 100)))
   (should (equal '(6 6 6 6 6 6 6 7 8 9)
                  (gen/sample (gen/such-that (lambda (n) (< 5 n)) (gen/sized #'gen/return)))))
   (should (equal "Couldn't satisfy such-that predicate after 10 tries."
@@ -223,7 +223,7 @@
   (should (seq-every-p #'vectorp (gen/sample (gen/vector-distinct gen/nat))))
   (should (seq-every-p #'listp (gen/sample (gen/set gen/nat))))
   (should (seq-every-p (lambda (s) (= 3 (length s)))
-                       (gen/sample (gen/set gen/nat '(:num-elements 3)))))
+                       (test-check-gen-tests--values (gen/set gen/nat '(:num-elements 3)) 5 50)))
   (should (seq-every-p (lambda (s) (<= 2 (length s) 4))
                        (test-check-gen-tests--values
                         (gen/set gen/nat '(:min-elements 2 :max-elements 4)) 50 200)))
@@ -245,7 +245,7 @@
     (should (seq-every-p (lambda (h) (eq 'equal (hash-table-test h))) tables))
     (should (seq-some (lambda (h) (< 3 (hash-table-count h))) tables)))
   (should (seq-every-p (lambda (h) (= 3 (hash-table-count h)))
-                       (gen/sample (gen/map gen/small-integer gen/boolean '(:num-elements 3)))))
+                       (test-check-gen-tests--values (gen/map gen/small-integer gen/boolean '(:num-elements 3)) 5 50)))
   (let ((maps (gen/sample (gen/hash-map :a gen/nat :b gen/boolean))))
     (should (seq-every-p (lambda (m) (and (equal '(:a :b) (list (nth 0 m) (nth 2 m)))
                                           (natnump (plist-get m :a))))
@@ -258,9 +258,9 @@
                        (gen/sample (gen/tuple gen/nat gen/boolean))))
   (should (equal [] (gen/generate (gen/tuple))))
   (should (seq-every-p (lambda (v) (< 0 (length v)))
-                       (gen/sample (gen/not-empty (gen/vector gen/boolean)) 50)))
+                       (test-check-gen-tests--values (gen/not-empty (gen/vector gen/boolean)) 3 50)))
   (should (seq-every-p (lambda (h) (< 0 (hash-table-count h)))
-                       (gen/sample (gen/not-empty (gen/map gen/nat gen/nat)) 20))))
+                       (test-check-gen-tests--values (gen/not-empty (gen/map gen/nat gen/nat)) 3 20))))
 
 (ert-deftest test-check-gen-chars-and-strings ()
   (should (seq-every-p (lambda (c) (<= 0 c 255)) (test-check-gen-tests--values gen/char 0 300)))
