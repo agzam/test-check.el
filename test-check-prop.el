@@ -25,7 +25,7 @@ An error counts as a failure whose result is the condition."
     (error (list :pass? nil :result err :args args))))
 
 (defun test-check-prop-for-all* (generators function)
-  "Return a property: FUNCTION returns non-nil for all values of GENERATORS.
+  "Return the property that FUNCTION is non-nil for all values of GENERATORS.
 GENERATORS is a list; FUNCTION takes one argument per generator."
   (test-check-gen-fmap (lambda (args) (test-check-prop--outcome function args))
                        (apply #'test-check-gen-tuple generators)))
@@ -40,7 +40,7 @@ GENERATORS is a list; FUNCTION takes one argument per generator."
        (list (test-check-prop--bind (cdr pairs) (cdr args) body))))))
 
 (defmacro test-check-prop-for-all (bindings &rest body)
-  "Return a property: BODY returns non-nil for all values BINDINGS make.
+  "Return the property that BODY is non-nil for all values from BINDINGS.
 BINDINGS is a vector [PATTERN GENERATOR ...]; later generators do not see
 earlier values.  PATTERN is a symbol or a `seq-let' vector.  An error in
 BODY, a failed `should' included, counts as a failure."

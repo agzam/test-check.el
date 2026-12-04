@@ -21,7 +21,7 @@
 ;;;; Lazy sequences
 
 (defun test-check-rose--memoize (thunk)
-  "Return a function that calls THUNK on first use and caches its value."
+  "Return a function giving THUNK's value, computed on first use and cached."
   (let ((forced nil)
         (value nil))
     (lambda ()
@@ -43,7 +43,7 @@ BODY returns nil for the empty sequence, or (HEAD . LAZY-TAIL)."
   (and seq (funcall seq)))
 
 (defmacro test-check-rose--delay (form)
-  "Return a lazy sequence that evaluates the lazy sequence FORM on first use."
+  "Return a lazy sequence of the lazy sequence FORM, evaluated on first use."
   `(test-check-rose--lazy-seq (test-check-rose--force ,form)))
 
 (defun test-check-rose--seq-from-list (list)
@@ -82,7 +82,7 @@ BODY returns nil for the empty sequence, or (HEAD . LAZY-TAIL)."
       (test-check-rose--force second))))
 
 (defun test-check-rose--seq-mapcat (f seq)
-  "Return a lazy sequence of the elements of the sequences F makes from SEQ."
+  "Return a lazy sequence of the elements of (F X) for each X in SEQ."
   (test-check-rose--lazy-seq
     (named-let next ((seq seq))
       (when-let* ((cell (test-check-rose--force seq)))
@@ -138,7 +138,7 @@ Shrinks of the outer tree come before shrinks of the inner one."
       (test-check-rose-lazy-children inner)))))
 
 (defun test-check-rose-bind (rose f)
-  "Return the join of the rose trees F makes from the values of ROSE."
+  "Return the join of the rose trees (F VALUE) for each value of ROSE."
   (test-check-rose-join (test-check-rose-fmap f rose)))
 
 (defun test-check-rose--replace-nth (n new list)

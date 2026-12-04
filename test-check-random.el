@@ -42,9 +42,9 @@
         (logxor z #xaaaaaaaaaaaaaaaa)
       z)))
 
-(defun test-check-random--advance (rng steps)
-  "Return the seed of RNG moved STEPS increments forward."
-  (logand (+ (car rng) (* steps (cdr rng))) test-check-random--mask))
+(defun test-check-random--advance (rng n)
+  "Return the seed of RNG moved N increments forward."
+  (logand (+ (car rng) (* n (cdr rng))) test-check-random--mask))
 
 (defun test-check-random-make (&optional seed)
   "Return a random number generator for the integer SEED.

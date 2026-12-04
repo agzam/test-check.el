@@ -36,16 +36,16 @@
     (error "%s: expected a generator, got %S" caller object)))
 
 (defun test-check-gen--call (generator rnd size)
-  "Return the rose tree GENERATOR makes from the random generator RND at SIZE."
+  "Return the rose tree of GENERATOR for the random generator RND at SIZE."
   (funcall (test-check-gen--generator-fn generator) rnd size))
 
 (defun test-check-gen--signal (ex-fn data)
-  "Signal the condition (ERROR-SYMBOL . DATA) that EX-FN returns for DATA."
+  "Signal the condition (ERROR-SYMBOL . ERROR-DATA) given by (EX-FN DATA)."
   (let ((condition (funcall ex-fn data)))
     (signal (car condition) (cdr condition))))
 
 (defun test-check-gen-return (value)
-  "Return a generator that always makes VALUE and never shrinks."
+  "Return a constant generator of VALUE that never shrinks."
   (test-check-gen--make (lambda (_rnd _size) (test-check-rose-pure value))))
 
 (defun test-check-gen-fmap (f gen)
@@ -69,7 +69,7 @@ Shrinks the value of GEN first, then the value of F's generator."
             (test-check-gen--call inner r2 size))))))))
 
 (defun test-check-gen-sized (sized-gen)
-  "Return a generator that uses the generator SIZED-GEN returns for the size."
+  "Return a generator that delegates to the generator (SIZED-GEN size)."
   (test-check-gen--make
    (lambda (rnd size) (test-check-gen--call (funcall sized-gen size) rnd size))))
 
@@ -85,7 +85,7 @@ Shrinks the value of GEN first, then the value of F's generator."
    (lambda (rnd size) (test-check-gen--call generator rnd (funcall f size)))))
 
 (defun test-check-gen--as-generator (object)
-  "Return OBJECT if it is a generator, else a generator that always makes it."
+  "Return OBJECT if it is a generator, else a constant generator of OBJECT."
   (if (test-check-gen-generator? object) object (test-check-gen-return object)))
 
 ;;;; Integers
@@ -183,7 +183,7 @@ Clojure, a vector literal of GENERATORS evaluates its elements."
     `(test-check-gen--one-of ,generators)))
 
 (defun test-check-gen--pick (n pairs)
-  "Return the generator of PAIRS whose cumulative weight range holds N."
+  "Return the generator of PAIRS whose cumulative weight range covers N."
   (named-let next ((n n) (pairs pairs))
     (pcase-let ((`(,weight ,gen) (car pairs)))
       (if (< n weight) gen (next (- n weight) (cdr pairs))))))
@@ -469,8 +469,9 @@ OPTS is the plist `test-check-gen-vector-distinct' takes."
   (test-check-gen--distinct-coll generator #'identity #'identity opts))
 
 (defun test-check-gen-set (generator &optional opts)
-  "Return a generator of sets from GENERATOR's values: lists without repeats.
-OPTS is the plist `test-check-gen-vector-distinct' takes."
+  "Return a generator of lists of distinct values from GENERATOR.
+These lists stand in for sets.  OPTS is the plist
+`test-check-gen-vector-distinct' takes."
   (test-check-gen--check generator "set")
   (test-check-gen--distinct-coll generator #'identity #'identity opts))
 
@@ -501,7 +502,7 @@ KVS alternates keys and generators.  Values shrink; keys stay."
   (if (hash-table-p coll) (zerop (hash-table-count coll)) (seq-empty-p coll)))
 
 (defun test-check-gen-not-empty (generator)
-  "Return a generator of the non-empty collections GENERATOR makes."
+  "Return GENERATOR without its empty collections."
   (test-check-gen-such-that (lambda (coll) (not (test-check-gen--empty-p coll)))
                             generator))
 

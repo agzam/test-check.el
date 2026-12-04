@@ -59,8 +59,11 @@ check-compile: $(SANDBOX_DIR)
 	status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 checkdoc: $(SANDBOX_DIR)
+	@# Emacs 31 turned the verb check off by default; 29 and 30, and MELPA's
+	@# reviewers, still run it
 	@out=$$($(EMACS_Q) --batch \
 	--eval "(require 'checkdoc)" \
+	--eval "(setq checkdoc-verb-check-experimental-flag t)" \
 	--eval "(dolist (f '($(foreach f,$(SRCS),\"$(f)\"))) (checkdoc-file f))" 2>&1); \
 	if [ -n "$$out" ]; then echo "$$out"; exit 1; else echo "checkdoc: clean"; fi
 
