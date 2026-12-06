@@ -222,6 +222,12 @@ The =:ex-fn= option of =gen/such-that= and of the distinct collections returns a
 
 A seed reproduces a run of test-check, not a run of test.check.
 
+* With LLM agents
+
+[[file:skills/test-check-el/SKILL.md][skills/test-check-el]] is an [[https://agentskills.io][Agent Skill]] for coding agents that write tests with test-check. It says which property fits which change, how to run properties in ERT and buttercup, how to read a failure, and where Elisp differs from Clojure. Copy or link the directory into the agent's skills directory, such as =~/.claude/skills/=, =~/.agents/skills/= or =~/.config/eca/skills/=.
+
+=AGENTS.md= holds the notes for agents that work on test-check itself.
+
 * Development
 
 #+begin_src sh
