@@ -5,6 +5,14 @@ Changes to the project, following Keep a Changelog conventions.
 
 * [Unreleased]
 
+** Added
+- =test-check-checking=, after test.chuck's =checking=, runs a property inside an ERT test or a buttercup spec; a failed =should= or =expect= fails the test with the smallest values, the seed and the assertion's message; =test-check-checking*= takes a property instead of bindings and a body
+- =test-check-default-test-count= sets the trial count of =test-check-defspec= and =test-check-checking=
+
+** Changed
+- =test-check-ert-default-test-count= is an obsolete alias of =test-check-default-test-count=
+- =make test= runs buttercup specs after the ERT suite; =make deps= installs buttercup
+
 * [0.1.0] - 2026-12-04
 
 ** Added

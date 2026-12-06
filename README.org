@@ -28,6 +28,16 @@ ERT reports the failure it found and the smallest one, a single space:
 
 The API is that of [[https://github.com/clojure/test.check][test.check]] 1.1.3, with the same names and the same behavior: values grow with a size parameter, and failures shrink. Code written for test.check reads the same here, and test.check's [[https://github.com/clojure/test.check/blob/master/doc/intro.md][introduction]] and [[https://github.com/clojure/test.check/blob/master/doc/cheatsheet.md][cheatsheet]] apply.
 
+[[https://github.com/agzam/spec.el][spec.el]] builds on test-check: it generates values from specs and checks functions against their specs.
+
+* Why
+
+Example tests check the inputs their author thought of. A property states a rule for all inputs, and test-check tries hundreds of inputs nobody thought of. When one breaks the rule, test-check shrinks it to a small case that is easy to read and easy to keep as an example test.
+
+This matters more when an LLM agent writes the code. The same model writes the code and its example tests, so both share the same blind spots. The inputs of a property come from a generator, which does not share them.
+
+test-check copies test.check instead of inventing an API. Clojure developers know it, its documentation and the many articles about it apply, and LLMs have seen plenty of code that uses it. Its generators carry their own shrinking, so a generator built with =gen/fmap=, =gen/bind= or =gen/let= shrinks with no extra code.
+
 * Install
 
 test-check needs Emacs 29.1 or later and no other package. It is not on MELPA yet. With Emacs 30 or later:
@@ -38,6 +48,12 @@ test-check needs Emacs 29.1 or later and no other package. It is not on MELPA ye
 #+end_src
 
 With Emacs 29, run =M-x package-vc-install= and give it =https://github.com/agzam/test-check.el=.
+
+A package that uses test-check only in its tests installs it with its other test dependencies, in the Makefile or the CI step:
+
+#+begin_src emacs-lisp
+(package-vc-install "https://github.com/agzam/test-check.el")
+#+end_src
 
 * Use
 
@@ -89,6 +105,101 @@ The generators:
 
 =tc/defspec= defines an ERT test and a function of the same name. Its second argument is the number of trials, or a plist such as =(:num-tests 500 :seed 42)=. The function runs the property and returns the result: =(split-then-join)=, or =(split-then-join 1000 :seed 42)= for other trials and options.
 
+** In ERT and buttercup
+
+=tc/checking= runs a property inside a test, as test.chuck's =checking= does in clojure.test. It works in an ERT test and in a buttercup spec. The body asserts with =should= or =expect=, and its value does not matter. When an assertion fails, the test fails with the smallest values, the seed and the assertion's own message:
+
+#+begin_src emacs-lisp
+(defun my-count-lines (s)
+  "Return the number of lines in S."
+  (length (split-string s "\n")))
+
+(ert-deftest my-count-lines-agrees-with-emacs ()
+  (tc/checking "count lines" 100 [s gen/string-ascii]
+    (should (= (my-count-lines s)
+               (with-temp-buffer
+                 (insert s)
+                 (count-lines (point-min) (point-max)))))))
+#+end_src
+
+#+begin_example
+(ert-test-failed
+ (:checking "count lines" :smallest [""] :seed 1796514270311 :form (= 1 0)))
+#+end_example
+
+For =count-lines= the empty string has no lines; =split-string= returns one empty line.
+
+The second argument is the number of trials, or a plist such as =(:num-tests 500 :seed 1796514270311)=; the seed of a failure replays it. =tc/checking*= takes a property built with =prop/for-all= in place of the bindings and the body.
+
+** Examples
+
+*** Round trip
+
+Decoding what was encoded should give back the input. In a buttercup suite:
+
+#+begin_src emacs-lisp
+(describe "base64"
+  (it "round-trips any string"
+    (tc/checking "base64 round trip" 100 [s gen/string]
+      (expect (base64-decode-string (base64-encode-string s)) :to-equal s))))
+#+end_src
+
+#+begin_example
+FAILED: base64 round trip failed after 3 tests, seed 1796514268389
+smallest: ["\u0080"]
+Multibyte character in data for base64 encoding
+#+end_example
+
+=base64-encode-string= rejects multibyte characters. Encoding the text to UTF-8 first fixes that, and the same property finds the next problem:
+
+#+begin_src emacs-lisp
+(defun my-base64-encode (s)
+  (base64-encode-string (encode-coding-string s 'utf-8)))
+
+(defun my-base64-decode (s)
+  (decode-coding-string (base64-decode-string s) 'utf-8))
+#+end_src
+
+#+begin_example
+FAILED: my-base64 round trip failed after 25 tests, seed 1796514268419
+smallest: ["\15"]
+Expected `(my-base64-decode (my-base64-encode s))' to be `equal' to `"\15"', but instead it was `"\n"' ...
+#+end_example
+
+Decoding with ='utf-8= turns a lone carriage return into a newline. ='utf-8-unix= leaves line ends alone, and the property then passes 1000 trials.
+
+*** Buffer commands
+
+A property can run a command in a temporary buffer. This generator builds text from the pieces that matter to the command:
+
+#+begin_src emacs-lisp
+(defun my-delete-trailing-spaces ()
+  "Delete the spaces at the end of each line."
+  (goto-char (point-min))
+  (while (re-search-forward " +$" nil t)
+    (replace-match "")))
+
+(defconst my-text-gen
+  (gen/fmap (lambda (parts) (apply #'concat parts))
+            (gen/list (gen/elements '("a" "b c" " " "\t" "\n")))))
+
+(ert-deftest my-delete-trailing-spaces-test ()
+  (tc/checking "no trailing whitespace" 100 [text my-text-gen]
+    (with-temp-buffer
+      (insert text)
+      (my-delete-trailing-spaces)
+      (goto-char (point-min))
+      (should-not (re-search-forward "[ \t]$" nil t)))))
+#+end_src
+
+#+begin_example
+(ert-test-failed
+ (:checking "no trailing whitespace" :smallest ["\11"] :seed 1796514270358
+  :form (re-search-forward "[ \11]$" nil t) :value 2))
+#+end_example
+
+The command leaves tabs, and the smallest text that shows it is a single tab.
+
 ** Elisp is not Clojure
 
 Values have Elisp types:
@@ -114,7 +225,7 @@ A seed reproduces a run of test-check, not a run of test.check.
 * Development
 
 #+begin_src sh
-make test           # the ERT suite
+make test           # the ERT suite, then the buttercup specs
 make lint           # package-lint and checkdoc
 make check-compile  # byte-compile with warnings as errors
 make melpazoid      # the checks a MELPA reviewer runs

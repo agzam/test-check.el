@@ -223,6 +223,83 @@
         (ert-delete-test name)
         (fmakunbound name)))))
 
+;;;; checking
+
+(defmacro test-check-tests--failure-data (&rest body)
+  "Return the data of the `ert-test-failed' that BODY signals."
+  `(cadr (should-error (progn ,@body) :type 'ert-test-failed)))
+
+(defmacro test-check-tests--buttercup-message (&rest body)
+  "Return the message of the `buttercup-failed' that BODY signals, or nil."
+  `(condition-case err
+       (progn ,@body nil)
+     (buttercup-failed (cdr err))))
+
+(ert-deftest test-check-checking-passes ()
+  (let ((result (tc/checking "naturals" 30 [n gen/nat] (should (<= 0 n)))))
+    (should (plist-get result :pass?))
+    (should (= 30 (plist-get result :num-tests))))
+  (should (plist-get (tc/checking "value ignored" (:num-tests 10 :seed 2) [_n gen/nat] nil) :pass?))
+  (should (= 100 (plist-get (tc/checking "default count" (:seed 2) [_n gen/nat]) :num-tests)))
+  (should (eq 'test-check-default-test-count
+              (indirect-variable 'test-check-ert-default-test-count))))
+
+(ert-deftest test-check-checking-fails-the-ert-test ()
+  (should (equal '(:checking "under ten" :smallest [10] :seed 1 :form (< 10 10))
+                 (test-check-tests--failure-data
+                  (tc/checking "under ten" (:num-tests 100 :seed 1) [n gen/nat]
+                    (should (< n 10))))))
+  (let ((data (test-check-tests--failure-data
+               (tc/checking "count lines" (:seed 5) [s gen/string-ascii]
+                 (should (equal (length (split-string s "\n"))
+                                (with-temp-buffer
+                                  (insert s)
+                                  (count-lines (point-min) (point-max)))))))))
+    (should (equal '(:checking "count lines" :smallest [""] :seed 5 :form (equal 1 0)) (take 8 data)))
+    (should (eq 'different-atoms (car (plist-get data :explanation)))))
+  (should (equal '(:checking "boom" :smallest [6] :seed 3 :result (error "Boom 6"))
+                 (test-check-tests--failure-data
+                  (tc/checking "boom" (:seed 3) [n gen/nat]
+                    (when (< 5 n) (error "Boom %d" n))))))
+  (should (equal '(:checking "positive" :smallest [0] :seed 4 :result nil)
+                 (test-check-tests--failure-data
+                  (tc/checking* "positive" '(:seed 4) (prop/for-all [n gen/nat] (< 0 n)))))))
+
+(ert-deftest test-check-checking-outside-ert ()
+  (cl-letf (((symbol-function 'ert-running-test) #'ignore)
+            ((get 'buttercup-failed 'error-conditions) nil))
+    (should (string-match-p
+             "\\`under ten failed after [0-9]+ tests, seed 1\nsmallest: \\[10\\]\nTest failed: ((should (< n 10)) :form (< 10 10) :value nil)\\'"
+             (cadr (should-error (tc/checking "under ten" (:num-tests 100 :seed 1) [n gen/nat]
+                                   (should (< n 10)))
+                                 :type 'error))))
+    (should (string-match-p
+             "\nthe property returned nil\\'"
+             (cadr (should-error (tc/checking* "positive" '(:seed 4) (prop/for-all [n gen/nat] (< 0 n)))))))
+    (should (string-match-p
+             "\nsmallest: \\[\"\\\\u0080\"\\]\nMultibyte character in data for base64 encoding\\'"
+             (cadr (should-error (tc/checking "base64" (:seed 7) [s gen/string]
+                                   (should (equal s (base64-decode-string (base64-encode-string s))))))))))
+  ;; As buttercup defines it: the data is the message string, which
+  ;; `should-error' rejects on Emacs 31 and later.
+  (cl-letf (((symbol-function 'ert-running-test) #'ignore)
+            ((get 'buttercup-failed 'error-conditions) '(buttercup-failed error)))
+    (should (string-match-p
+             "\\`boom failed after [0-9]+ tests, seed 3\nsmallest: \\[6\\]\nBoom 6\\'"
+             (test-check-tests--buttercup-message
+              (tc/checking "boom" (:seed 3) [n gen/nat]
+                (when (< 5 n) (error "Boom %d" n))))))
+    (should (string-match-p
+             "\nsmallest: \\[6\\]\nExpected 6 to be small\\'"
+             (test-check-tests--buttercup-message
+              (tc/checking "small" (:seed 3) [n gen/nat]
+                (when (< 5 n)
+                  (signal 'buttercup-failed (format "Expected %d to be small" n)))))))))
+
+(ert-deftest test-check-report-escapes-control-characters ()
+  (should (equal "[\"a\\n\\15\\u0080\\u009f\u00a0é\"]"
+                 (test-check--print (vector (string ?a 10 13 128 159 160 233))))))
+
 (provide 'test-check-tests)
 
 ;; Local Variables:

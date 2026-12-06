@@ -7,6 +7,7 @@ MELPAZOID ?= $(HOME)/GitHub/riscy/melpazoid/melpazoid/melpazoid.el
 SRCS = test-check.el test-check-random.el test-check-rose.el test-check-gen.el \
 	test-check-prop.el test-check-ert.el
 TESTS = $(wildcard test/*-tests.el)
+BUTTERCUP_TESTS = test/test-check-buttercup.el
 SHORTHANDS = '((\"gen/\" . \"test-check-gen-\") (\"prop/\" . \"test-check-prop-\") (\"tc/\" . \"test-check-\"))
 
 EMACS_BATCH = emacs -Q --batch --init-directory $(SANDBOX) \
@@ -26,9 +27,9 @@ EMACS_SANDBOX = emacs -Q --init-directory $(SANDBOX) \
 
 help:
 	@echo "Available commands:"
-	@echo "  make deps              Install dependencies (package-lint, pkg-info)"
+	@echo "  make deps              Install dependencies (package-lint, pkg-info, buttercup)"
 	@echo "  make sandbox           Launch emacs -Q with test-check loaded and the shorthands on in *scratch*"
-	@echo "  make test              Run the ERT suite"
+	@echo "  make test              Run the ERT suite, then the buttercup specs"
 	@echo "  make lint              package-lint and checkdoc the package files"
 	@echo "  make compile           Byte-compile the package"
 	@echo "  make check-autoloads   Generate and load autoloads"
@@ -45,7 +46,8 @@ $(ELPA_DIR): | $(SANDBOX)
 	$(EMACS_BATCH) \
 	--eval "(package-refresh-contents)" \
 	--eval "(package-install 'package-lint)" \
-	--eval "(package-install 'pkg-info)"
+	--eval "(package-install 'pkg-info)" \
+	--eval "(package-install 'buttercup)"
 
 deps: $(ELPA_DIR)
 
@@ -55,10 +57,13 @@ sandbox: | $(SANDBOX)
 	--eval "(with-current-buffer \"*scratch*\" (setq-local read-symbol-shorthands $(SHORTHANDS)) (goto-char (point-max)) (insert \"(gen/sample (gen/vector gen/small-integer))\n\"))" \
 	--eval "(message \"test-check sandbox: C-x C-e after a form in *scratch*; gen/, prop/ and tc/ work there\")"
 
-test: | $(SANDBOX)
+test: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . --directory test \
 	$(foreach t,$(TESTS),-l $(t)) \
 	-f ert-run-tests-batch-and-exit
+	$(EMACS_BATCH) --directory . --directory test \
+	$(foreach t,$(BUTTERCUP_TESTS),-l $(t)) \
+	-f buttercup-run
 
 lint: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . \
@@ -82,12 +87,12 @@ check-autoloads: | $(SANDBOX)
 	--eval "(load (expand-file-name \"test-check-autoloads.el\" \"$(CURDIR)\") nil 'nomessage)"
 
 # A check, not a build: stale .elc files would shadow the sources in `make test`.
-check-compile: check-autoloads
+check-compile: check-autoloads $(ELPA_DIR)
 	@echo "Checking byte-compilation..."
 	@rm -f *.elc test/*.elc
 	$(EMACS_BATCH) --directory . --directory test \
 	--eval "(setq byte-compile-error-on-warn t)" \
-	-f batch-byte-compile $(SRCS) $(TESTS); \
+	-f batch-byte-compile $(SRCS) $(TESTS) $(BUTTERCUP_TESTS); \
 	status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 compile: | $(SANDBOX)
