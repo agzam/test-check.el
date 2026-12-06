@@ -8,6 +8,7 @@ Changes to the project, following Keep a Changelog conventions.
 ** Added
 - =test-check-checking=, after test.chuck's =checking=, runs a property inside an ERT test or a buttercup spec; a failed =should= or =expect= fails the test with the smallest values, the seed and the assertion's message; =test-check-checking*= takes a property instead of bindings and a body
 - =test-check-default-test-count= sets the trial count of =test-check-defspec= and =test-check-checking=
+- =skills/test-check-el/SKILL.md=, an Agent Skill: which property to write, how to install the package in a sandboxed batch Emacs, run properties in ERT and buttercup, find the report in buttercup's output and turn the smallest failure into an example test
 
 ** Changed
 - =test-check-ert-default-test-count= is an obsolete alias of =test-check-default-test-count=

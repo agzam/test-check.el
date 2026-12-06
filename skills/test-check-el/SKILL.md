@@ -21,12 +21,24 @@ test-check has the names and behavior of Clojure's test.check 1.1.3, so test.che
 
 Never compute the expected value the way the code does. Such a property passes whatever the code does. Check a rule, a round trip, or agreement with an independent reference.
 
+In a round trip, compare the decoded value with the input. A fixed point, where encoding the decoded text gives the same text again, passes for two inputs that encode alike, such as an empty code block and one that holds a blank line.
+
 ## Set up
 
 Install test-check for tests only, next to the other test dependencies, in the Makefile or the CI step:
 
 ```elisp
 (package-vc-install "https://github.com/agzam/test-check.el")
+```
+
+`package-vc-install` records the clone in `projects.eld` in `user-emacs-directory`. In a batch Emacs started with `--init-directory DIR`, create DIR first. Otherwise the install fails after the clone, and `package-initialize` ignores the half-installed package:
+
+```make
+$(SANDBOX):
+	mkdir -p $(SANDBOX)
+
+$(ELPA_DIR): | $(SANDBOX)
+	$(EMACS_BATCH) --eval "(package-vc-install \"https://github.com/agzam/test-check.el\")"
 ```
 
 In the test file, require it and put the shorthands at the end:
@@ -58,6 +70,7 @@ Emacs applies the shorthands when it loads the file. Without them, write the ful
       (expect (my-decode (my-encode s)) :to-equal s))))
 ```
 
+- Put the property in a file that the project's test target already loads, and run that target, such as `make test`. The target knows the load path and any setup the code needs, such as tree-sitter grammars; a hand-written `emacs --batch` line does not.
 - The second argument is the trial count, or an unquoted plist such as `(:num-tests 200 :seed 42 :max-size 50)`.
 - Bindings pair names with generators: `[s gen/string n gen/nat]`. A later generator does not see earlier values; use `gen/let` or `gen/bind` for that. A vector destructures: `[[a b] (gen/tuple gen/nat gen/nat)]`.
 - Do not wrap `tc/checking` in `should`. On Emacs 29, ERT fails the test at the first failed assertion raised inside a `should`'s arguments, so nothing gets shrunk.
@@ -83,8 +96,14 @@ Multibyte character in data for base64 encoding
 
 - `:smallest` holds one value per binding, shrunk as far as it still fails.
 - `:form` is the failed `should` with its arguments evaluated. `:result` is the error when the code signaled one.
-- Put the seed in the options to replay the run: `(:num-tests 100 :seed 1796514270311)`.
-- Fix the code, keep the property, and add the smallest input as an example test.
+- In a batch Emacs, buttercup prints a long backtrace after each failure, the whole suite included. Search the output for the report: `make test 2>&1 | grep -a -A2 '^smallest:'`.
+
+When a property fails:
+
+1. Replay it with the seed from the report: `(:num-tests 100 :seed 1796514270311)`.
+2. Fix the code and keep the property.
+3. Add the smallest input as an example test next to the property.
+4. Run both.
 
 ## Generators
 
@@ -95,7 +114,7 @@ Multibyte character in data for base64 encoding
 - Combinators: `(gen/fmap F G)`, `(gen/bind G (lambda (x) G2))`, `(gen/let [x G y (gen/choose 0 x)] BODY)`, `(gen/one-of [G1 G2])`, `(gen/frequency [[9 G1] [1 G2]])`, `(gen/such-that PRED G)`, `(gen/sized (lambda (size) G))`, `(gen/recursive-gen (lambda (inner) (gen/list inner)) gen/nat)`.
 - To see values: `(gen/sample G)`, `(gen/generate G SIZE SEED)`.
 
-Build generators from the pieces that matter to the code. Values built with `gen/fmap`, `gen/bind` and `gen/let` shrink with no extra code:
+Build generators from the pieces that matter to the code. Concatenate them inside lines too: a list of whole lines never puts a delimiter in the middle of one. Values built with `gen/fmap`, `gen/bind` and `gen/let` shrink with no extra code:
 
 ```elisp
 (defconst my-text-gen
