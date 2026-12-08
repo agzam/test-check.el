@@ -36,7 +36,7 @@ Example tests check the inputs their author thought of. A property states a rule
 
 This matters more when an LLM agent writes the code. The same model writes the code and its example tests, so both share the same blind spots. The inputs of a property come from a generator, which does not share them.
 
-A passing property can still check too little. [[https://github.com/agzam/el-mutante.el][el-mutante.el]] plants small bugs in the code under test and reports each one no property catches.
+A passing property can still check too little. [[https://github.com/agzam/mutante.el][mutante.el]] plants small bugs in the code under test and reports each one no property catches.
 
 test-check copies test.check instead of inventing an API. Clojure developers know it, its documentation and the many articles about it apply, and LLMs have seen plenty of code that uses it. Its generators carry their own shrinking, so a generator built with =gen/fmap=, =gen/bind= or =gen/let= shrinks with no extra code.
 

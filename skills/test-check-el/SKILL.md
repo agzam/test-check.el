@@ -23,7 +23,7 @@ Never compute the expected value the way the code does. Such a property passes w
 
 In a round trip, compare the decoded value with the input. A fixed point, where encoding the decoded text gives the same text again, passes for two inputs that encode alike, such as an empty code block and one that holds a blank line.
 
-After the properties pass, el-mutante.el (<https://github.com/agzam/el-mutante.el>) grades them: each mutant that survives is a change to the code that no property fails on, so strengthen the property or add a case.
+After the properties pass, mutante.el (<https://github.com/agzam/mutante.el>) grades them: each mutant that survives is a change to the code that no property fails on, so strengthen the property or add a case.
 
 ## Set up
 
